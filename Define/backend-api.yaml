@@ -1389,6 +1389,40 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
 
+  /ai/evaluation-jobs/{jobId}:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        description: Evaluation job identifier returned by the batch endpoint (e.g. `EVAL-7c1f`).
+        schema:
+          type: string
+    get:
+      tags: [Answer Sheets]
+      summary: Get AI evaluation job
+      description: |
+        Returns the status, queued/skipped counts and staff-escalation count for a
+        batch AI evaluation job created by `POST /examinations/{examId}/evaluate`.
+      operationId: getEvaluationJob
+      responses:
+        '200':
+          description: Evaluation job.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/EvaluationJob'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /answer-sheets/{sheetId}/review:
     parameters:
       - $ref: '#/components/parameters/SheetId'
