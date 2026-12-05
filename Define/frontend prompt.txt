@@ -1,0 +1,235 @@
+# StaffGrade.AI – Frontend Application Development
+
+## Project Overview
+Build a modern, responsive AI-powered examination evaluation and result management platform called **StaffGrade.AI**.
+
+The platform enables administrators to manage students and staff, teachers to upload examination materials and bulk student answer sheets for AI-powered evaluation, and students to view their published results.
+
+**Important:** Build the complete frontend using mock data initially. No backend or actual AI integration is required at this stage. All interactions should work using mock data and local state.
+
+## 1. Authentication & Role-Based Navigation
+
+Create a modern login module with:
+- Email and password authentication UI.
+- Role-based login for Admin, Staff, and Student.
+- Mock login credentials for testing.
+- After login, automatically redirect users to their respective dashboards.
+- Role-based route protection.
+- Logout functionality.
+
+## 2. Admin Dashboard
+
+Create an administrative dashboard with the following modules.
+
+### Dashboard Overview
+Display KPI cards:
+- Total Students
+- Total Staff
+- Total Examinations
+- Total Evaluated Papers
+- Pending Evaluations
+- Published Results
+
+Include charts for student statistics, examination activity, and evaluation progress.
+
+### Student Management
+- View all students in a searchable, filterable table.
+- Add new students.
+- Edit student information.
+- Delete student records.
+- View individual student profiles.
+- Assign students to specific staff members.
+- Display assigned teacher information.
+
+Student fields:
+- Student ID
+- Full Name
+- Email
+- Department
+- Class / Year
+- Assigned Staff
+- Status
+
+### Staff Management
+- View all staff members.
+- Add new staff members.
+- Edit staff details.
+- Delete staff records.
+- View staff profiles.
+- Display the number of students assigned to each staff member.
+
+Staff fields:
+- Staff ID
+- Full Name
+- Email
+- Department
+- Designation
+- Assigned Students
+- Status
+
+## 3. Staff Dashboard
+
+Create a separate dashboard for staff members.
+
+### Dashboard Overview
+Display:
+- Assigned Students
+- Total Examinations
+- Uploaded Answer Sheets
+- AI Evaluations Completed
+- Pending Reviews
+- Published Results
+
+### Examination Setup
+
+Allow staff to create and manage examinations.
+
+Staff should be able to upload:
+- Question Paper (PDF)
+- Answer Key (PDF)
+- Evaluation Rubric / Marking Scheme
+- Maximum Marks
+- Subject
+- Examination Name
+- Examination Date
+- Class / Department
+
+Include a table to manage previously created examinations.
+
+### Bulk Answer Sheet Upload
+
+Create a dedicated module for uploading student answer sheets in bulk.
+
+Features:
+- Drag-and-drop PDF upload.
+- Support multiple student answer sheets.
+- Display uploaded file names and upload status.
+- Associate uploaded papers with an examination.
+- Display student identification and validation status.
+- Simulate AI-powered answer sheet evaluation using mock data.
+
+### AI Evaluation Workflow
+
+Build a visual evaluation workflow:
+
+1. **Document Validation:** Verify student details and answer sheet completeness.
+2. **AI Evaluation:** Simulate answer comparison against the answer key and marking rubric.
+3. **Marks Allocation:** Display question-wise marks, correct answers, incorrect answers, and feedback.
+4. **Staff Review:** Allow staff to inspect AI-generated marks and manually modify marks or feedback.
+5. **Result Approval:** Staff can approve and publish finalized results.
+
+Use clear status indicators:
+- Uploaded
+- Validating
+- Validation Failed
+- AI Evaluated
+- Pending Staff Review
+- Approved
+- Published
+
+### Evaluation Review Module
+
+Display a table containing:
+- Student Name
+- Register Number
+- Examination
+- AI-Generated Marks
+- Maximum Marks
+- Evaluation Status
+- Review Action
+
+When staff opens a paper, display:
+- Question-wise evaluation.
+- Student answer.
+- Expected answer.
+- AI feedback.
+- Marks awarded.
+- Manual marks editing.
+- Staff comments.
+
+Provide Approve and Publish Result actions.
+
+## 4. Student Dashboard
+
+Create a personalized student dashboard.
+
+### Dashboard Overview
+Display:
+- Total Examinations
+- Completed Evaluations
+- Published Results
+- Average Marks
+
+### My Results
+Students should be able to:
+- View their examination history.
+- View published examination results.
+- See subject-wise marks.
+- View total marks and percentage.
+- View grades.
+- View question-wise evaluation feedback.
+- Identify areas for improvement.
+- Download a result report (mock functionality).
+
+**Important:** Students must only see their own published results. Unpublished results must remain hidden.
+
+## 5. UI/UX Design Requirements
+
+Build a premium, modern SaaS dashboard experience.
+
+### Brand Identity
+- Application Name: StaffGrade.AI
+- Primary Color: Teal `#0D9488`
+- Secondary Color: Green `#22C55E`
+- Dark Text: `#172B2A`
+- Background: `#F0FDFA`
+- White cards with subtle borders and shadows.
+
+### Layout
+- Responsive sidebar navigation.
+- Top navigation bar with profile, notifications, and logout.
+- KPI cards with icons.
+- Clean tables with search, filters, pagination, and action menus.
+- Modern charts and progress indicators.
+- Consistent modal forms for Add/Edit operations.
+- Toast notifications for successful and failed actions.
+- Confirmation dialogs before deletion or publishing.
+
+### Design Direction
+Use a clean, professional education-tech SaaS design. Avoid excessive gradients, unnecessary animations, oversized icons, and cluttered layouts.
+
+The application should look like a production-ready enterprise dashboard rather than a basic admin template.
+
+## 6. Mock Data & Functional Requirements
+
+Use realistic mock data for:
+- Admin accounts.
+- Staff accounts.
+- Student accounts.
+- Examinations.
+- Question papers.
+- Answer keys.
+- Evaluation rubrics.
+- Student answer sheets.
+- AI-generated evaluation results.
+
+All CRUD operations should work on mock data.
+
+Use local storage or a suitable frontend mock-data layer to preserve changes during browser refreshes.
+
+Implement role-based sample accounts so the entire application can be tested without a backend.
+
+## 7. Expected Deliverable
+
+Build a complete frontend application with:
+- Functional login.
+- Three separate role-based dashboards.
+- Admin management modules.
+- Staff examination management.
+- Bulk answer sheet upload interface.
+- AI evaluation simulation.
+- Staff review and result publishing.
+- Student result viewing.
+- Responsive desktop, tablet, and mobile layouts.
+
+**Development Priority:** First implement the complete UI, navigation, mock data, and interactive workflows. Keep the architecture modular so Firebase/FastAPI backend integration and actual AI evaluation tools can be added later without rebuilding the frontend.
