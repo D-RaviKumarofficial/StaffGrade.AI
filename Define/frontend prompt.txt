@@ -46,7 +46,7 @@ Student fields:
 - Full Name
 - Email
 - Department
-- Class / Year
+- Class / Grade
 - Assigned Staff
 - Status
 

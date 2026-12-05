@@ -34,7 +34,7 @@ const faqs = [
 const roleGuides = [
   { role: "Admin", icon: LayoutDashboard, steps: ["Review KPIs and charts", "Manage students", "Manage staff and allocations"] },
   { role: "Staff", icon: UploadCloud, steps: ["Create examinations", "Bulk upload answer sheets", "Run AI evaluation & review"] },
-  { role: "Student", icon: Award, steps: ["Open your overview", "View published results", "Download result reports"] }
+  { role: "Student", icon: Award, steps: ["Open your overview", "View published results", "Review question-wise feedback"] }
 ];
 
 export default function HelpPage() {

@@ -90,15 +90,7 @@ export default function LoginPage() {
         />
         <div className="relative">
           <div className="flex items-center gap-3">
-            <BrandMark className="h-11 w-11" />
-            <div>
-              <p className="font-display text-xl font-extrabold tracking-tight">
-                StaffGrade<span className="text-mint-300">.AI</span>
-              </p>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary-200">
-                Smart Evaluation Platform
-              </p>
-            </div>
+            <BrandMark className="h-24 w-auto" />
           </div>
 
           <div className="mt-16 max-w-md">

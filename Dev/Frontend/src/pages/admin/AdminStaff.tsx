@@ -481,7 +481,7 @@ export default function AdminStaff() {
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold text-ink">{student.name}</p>
                         <p className="truncate text-[11px] text-ink-muted">
-                          {student.classYear} · {student.id}
+                          {student.gradeLevel} · {student.id}
                         </p>
                       </div>
                     </div>

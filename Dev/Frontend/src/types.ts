@@ -16,7 +16,7 @@ export interface Student {
   name: string;
   email: string;
   department: string;
-  classYear: string;
+  gradeLevel: string;
   assignedStaffId: string | null;
   status: Status;
 }
@@ -37,7 +37,7 @@ export interface Examination {
   name: string;
   subject: string;
   department: string;
-  classYear: string;
+  gradeLevel: string;
   examDate: string;
   maxMarks: number;
   staffId: string;

@@ -7,10 +7,7 @@ import {
   ScanLine,
   ClipboardList,
   BadgeCheck,
-  Plus,
-  ArrowRight,
-  ClipboardCheck,
-  Sparkles
+  Plus
 } from "lucide-react";
 import {
   Area,
@@ -26,9 +23,9 @@ import {
 } from "recharts";
 import { useApp } from "../../store/AppContext";
 import { getStaffScope } from "../../lib/scope";
-import { PageHeader, Card, Badge, StatusBadge, Avatar, Button, ProgressBar } from "../../components/ui/primitives";
+import { PageHeader, Card, Badge, Button, ProgressBar } from "../../components/ui/primitives";
 import { StatCard } from "../../components/StatCard";
-import { formatDate, gradeFor } from "../../lib/utils";
+import { formatDate } from "../../lib/utils";
 
 const tooltipStyle = {
   borderRadius: 10,
@@ -70,14 +67,6 @@ export default function StaffOverview() {
     { week: "W5", evaluated: 26, published: 15 },
     { week: "W6", evaluated: 32, published: 21 }
   ];
-
-  const recent = useMemo(
-    () =>
-      [...scope.answerSheets]
-        .sort((a, b) => +new Date(b.uploadedAt) - +new Date(a.uploadedAt))
-        .slice(0, 5),
-    [scope.answerSheets]
-  );
 
   const avg =
     scope.answerSheets.filter((s) => s.questions.length > 0).length > 0
@@ -191,104 +180,32 @@ export default function StaffOverview() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">Recent answer sheets</h2>
-              <p className="text-xs text-ink-muted">Latest activity from your examinations</p>
-            </div>
-            <Link to="/staff/reviews" className="flex items-center gap-1 text-xs font-semibold text-primary-600 hover:text-primary-700">
-              Review all <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-          {recent.length === 0 ? (
-            <p className="rounded-lg bg-slate-50 px-3 py-8 text-center text-xs text-ink-muted">
-              No answer sheets yet. Upload a batch to get started.
+      <Card className="p-5">
+        <h2 className="font-display text-base font-bold text-ink">Examinations</h2>
+        <p className="text-xs text-ink-muted">Your active assessment cycle</p>
+        <div className="mt-3 space-y-3">
+          {scope.examinations.slice(0, 3).map((exam) => {
+            const sheets = scope.answerSheets.filter((s) => s.examId === exam.id);
+            const done = sheets.filter((s) => s.questions.length > 0).length;
+            const pct = sheets.length ? Math.round((done / sheets.length) * 100) : 0;
+            return (
+              <div key={exam.id}>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="truncate font-medium text-ink">{exam.subject}</span>
+                  <span className="text-ink-muted">{pct}%</span>
+                </div>
+                <p className="text-[11px] text-ink-muted">{formatDate(exam.examDate)}</p>
+                <ProgressBar value={pct} tone={pct === 100 ? "mint" : "primary"} className="mt-1.5" />
+              </div>
+            );
+          })}
+          {scope.examinations.length === 0 && (
+            <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-xs text-ink-muted">
+              No examinations created yet.
             </p>
-          ) : (
-            <div className="space-y-1.5">
-              {recent.map((sheet) => {
-                const exam = data.examinations.find((e) => e.id === sheet.examId);
-                const grade = gradeFor(sheet.percentage);
-                return (
-                  <div key={sheet.id} className="flex items-center gap-3 rounded-lg border border-slate-100 px-3 py-2.5">
-                    <Avatar name={sheet.studentName} className="h-9 w-9" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-ink">{sheet.studentName}</p>
-                      <p className="truncate text-[11px] text-ink-muted">
-                        {exam?.subject} · {sheet.registerNumber}
-                      </p>
-                    </div>
-                    {sheet.questions.length > 0 && (
-                      <Badge tone={grade.tone}>{grade.grade}</Badge>
-                    )}
-                    <StatusBadge status={sheet.status} />
-                  </div>
-                );
-              })}
-            </div>
           )}
-        </Card>
-
-        <div className="space-y-4">
-          <Card className="p-5">
-            <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
-                <Sparkles className="h-4 w-4" />
-              </span>
-              <h2 className="font-display text-base font-bold text-ink">Quick actions</h2>
-            </div>
-            <div className="mt-3 space-y-2">
-              <Link to="/staff/upload" className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2.5 text-sm font-medium text-ink-soft transition hover:border-primary-200 hover:bg-primary-50 hover:text-primary-700">
-                <span className="flex items-center gap-2.5">
-                  <UploadCloud className="h-4 w-4" /> Upload answer sheets
-                </span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-              <Link to="/staff/reviews" className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2.5 text-sm font-medium text-ink-soft transition hover:border-primary-200 hover:bg-primary-50 hover:text-primary-700">
-                <span className="flex items-center gap-2.5">
-                  <ClipboardCheck className="h-4 w-4" /> Review AI evaluations
-                </span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-              <Link to="/staff/examinations" className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2.5 text-sm font-medium text-ink-soft transition hover:border-primary-200 hover:bg-primary-50 hover:text-primary-700">
-                <span className="flex items-center gap-2.5">
-                  <FileText className="h-4 w-4" /> Create examination
-                </span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          </Card>
-
-          <Card className="p-5">
-            <h2 className="font-display text-base font-bold text-ink">Examinations</h2>
-            <p className="text-xs text-ink-muted">Your active assessment cycle</p>
-            <div className="mt-3 space-y-3">
-              {scope.examinations.slice(0, 3).map((exam) => {
-                const sheets = scope.answerSheets.filter((s) => s.examId === exam.id);
-                const done = sheets.filter((s) => s.questions.length > 0).length;
-                const pct = sheets.length ? Math.round((done / sheets.length) * 100) : 0;
-                return (
-                  <div key={exam.id}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="truncate font-medium text-ink">{exam.subject}</span>
-                      <span className="text-ink-muted">{pct}%</span>
-                    </div>
-                    <p className="text-[11px] text-ink-muted">{formatDate(exam.examDate)}</p>
-                    <ProgressBar value={pct} tone={pct === 100 ? "mint" : "primary"} className="mt-1.5" />
-                  </div>
-                );
-              })}
-              {scope.examinations.length === 0 && (
-                <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-xs text-ink-muted">
-                  No examinations created yet.
-                </p>
-              )}
-            </div>
-          </Card>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

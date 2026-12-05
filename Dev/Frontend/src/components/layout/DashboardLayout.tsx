@@ -70,8 +70,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center px-5">
-        <Brand />
+      <div className="flex h-24 items-center px-5">
+        <Brand markClassName="h-14" />
       </div>
       <div className="mx-4 mb-4 rounded-xl border border-primary-100 bg-primary-50/60 p-3">
         <div className="flex items-center gap-2">
@@ -265,7 +265,7 @@ export function DashboardLayout() {
                     ? "Staff workspace"
                     : "Student portal"}
               </Badge>
-              <span className="text-xs">Academic Year 2025–26</span>
+              <span className="text-xs">Academic Session 2025–26</span>
             </div>
           </div>
 

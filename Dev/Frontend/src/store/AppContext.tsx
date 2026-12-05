@@ -56,7 +56,7 @@ interface AppContextValue {
   uploadSheets: (
     examId: string,
     files: { name: string; studentId: string }[]
-  ) => number;
+  ) => string[];
   simulateEvaluation: (sheetId: string) => void;
   updateSheetMarks: (
     sheetId: string,
@@ -243,7 +243,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const uploadSheets = useCallback<AppContextValue["uploadSheets"]>(
     (examId, files) => {
       const exam = data.examinations.find((e) => e.id === examId);
-      if (!exam) return 0;
+      if (!exam) return [];
       const existing = new Set(
         data.answerSheets.filter((s) => s.examId === examId).map((s) => s.studentId)
       );
@@ -271,9 +271,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           validationNote: ""
         });
       });
-      if (!newSheets.length) return 0;
+      if (!newSheets.length) return [];
       setData((prev) => ({ ...prev, answerSheets: [...newSheets, ...prev.answerSheets] }));
-      return newSheets.length;
+      return newSheets.map((s) => s.id);
     },
     [data]
   );
@@ -303,7 +303,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       ...s,
                       status: "Validation Failed",
                       validationNote:
-                        "Student details could not be verified against the examination roster."
+                        "Student PII (name, register number, department or class/grade) did not match the examination roster. Escalated to staff for manual verification."
                     }
                   : s
               )

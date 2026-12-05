@@ -29,7 +29,7 @@ import {
   StatusBadge
 } from "../../components/ui/primitives";
 import { Modal, ConfirmDialog } from "../../components/ui/Modal";
-import { CLASS_YEARS, DEPARTMENTS } from "../../data/mock";
+import { CLASS_LEVELS, DEPARTMENTS } from "../../data/mock";
 import type { Status, Student } from "../../types";
 import { cn } from "../../lib/utils";
 
@@ -39,7 +39,7 @@ const emptyForm: StudentForm = {
   name: "",
   email: "",
   department: DEPARTMENTS[0],
-  classYear: CLASS_YEARS[0],
+  gradeLevel: CLASS_LEVELS[0],
   assignedStaffId: null,
   status: "Active"
 };
@@ -94,7 +94,7 @@ export default function AdminStudents() {
       name: student.name,
       email: student.email,
       department: student.department,
-      classYear: student.classYear,
+      gradeLevel: student.gradeLevel,
       assignedStaffId: student.assignedStaffId,
       status: student.status
     });
@@ -249,7 +249,7 @@ export default function AdminStudents() {
                   <th className="px-4 py-3 font-semibold">Student</th>
                   <th className="px-4 py-3 font-semibold">Student ID</th>
                   <th className="px-4 py-3 font-semibold">Department</th>
-                  <th className="px-4 py-3 font-semibold">Class / Year</th>
+                  <th className="px-4 py-3 font-semibold">Class / Grade</th>
                   <th className="px-4 py-3 font-semibold">Assigned staff</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 text-right font-semibold">Actions</th>
@@ -269,7 +269,7 @@ export default function AdminStudents() {
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-ink-soft">{student.id}</td>
                     <td className="px-4 py-3 text-ink-soft">{student.department}</td>
-                    <td className="px-4 py-3 text-ink-soft">{student.classYear}</td>
+                    <td className="px-4 py-3 text-ink-soft">{student.gradeLevel}</td>
                     <td className="px-4 py-3">
                       {student.assignedStaffId ? (
                         <span className="text-ink-soft">{staffName(student.assignedStaffId)}</span>
@@ -381,15 +381,15 @@ export default function AdminStudents() {
               ))}
             </Select>
           </Field>
-          <Field label="Class / Year" htmlFor="s-year">
+          <Field label="Class / Grade" htmlFor="s-level">
             <Select
-              id="s-year"
-              value={form.classYear}
-              onChange={(e) => setForm({ ...form, classYear: e.target.value })}
+              id="s-level"
+              value={form.gradeLevel}
+              onChange={(e) => setForm({ ...form, gradeLevel: e.target.value })}
             >
-              {CLASS_YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
+              {CLASS_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
                 </option>
               ))}
             </Select>
@@ -468,7 +468,7 @@ export default function AdminStudents() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {[
                 { label: "Department", value: profile.department, icon: Building2 },
-                { label: "Class / Year", value: profile.classYear, icon: CalendarDays },
+                { label: "Class / Grade", value: profile.gradeLevel, icon: CalendarDays },
                 { label: "Email", value: profile.email, icon: Mail },
                 { label: "Assigned staff", value: staffName(profile.assignedStaffId), icon: Users }
               ].map((item) => (

@@ -16,7 +16,22 @@ export const DEPARTMENTS = [
   "Mathematics"
 ];
 
-export const CLASS_YEARS = ["Year 1", "Year 2", "Year 3", "Year 4"];
+export const CLASS_LEVELS = [
+  "Grade 1",
+  "Grade 2",
+  "Grade 3",
+  "Grade 4",
+  "Grade 5",
+  "Grade 6",
+  "Grade 7",
+  "Grade 8",
+  "Grade 9",
+  "Grade 10",
+  "Grade 11",
+  "Grade 12",
+  "Undergraduate",
+  "Postgraduate"
+];
 
 export const staffSeed: Staff[] = [
   {
@@ -98,13 +113,13 @@ const studentNames = [
 
 export const studentsSeed: Student[] = studentNames.map(([name, department, staffId], index) => {
   const n = index + 1;
-  const years = ["Year 3", "Year 2", "Year 3", "Year 4"];
+  const levels = ["Grade 10", "Grade 11", "Grade 12", "Undergraduate"];
   return {
     id: `STU-${1001 + index}`,
     name,
     email: `${name.toLowerCase().replace(/[^a-z]+/g, ".").replace(/^\.|\.$/g, "")}@student.staffgrade.ai`,
     department,
-    classYear: years[index % years.length],
+    gradeLevel: levels[index % levels.length],
     assignedStaffId: staffId,
     status: n === 19 ? "Inactive" : "Active"
   };
@@ -116,7 +131,7 @@ const examSeed: Examination[] = [
     name: "Data Structures & Algorithms — Midterm",
     subject: "Data Structures",
     department: "Computer Science",
-    classYear: "Year 3",
+    gradeLevel: "Undergraduate",
     examDate: "2026-01-18",
     maxMarks: 100,
     staffId: "STF-2001",
@@ -131,7 +146,7 @@ const examSeed: Examination[] = [
     name: "Database Systems — Unit Test 2",
     subject: "Database Systems",
     department: "Computer Science",
-    classYear: "Year 3",
+    gradeLevel: "Undergraduate",
     examDate: "2026-02-09",
     maxMarks: 50,
     staffId: "STF-2006",
@@ -146,7 +161,7 @@ const examSeed: Examination[] = [
     name: "Circuit Analysis — Final",
     subject: "Circuit Analysis",
     department: "Electrical Engineering",
-    classYear: "Year 2",
+    gradeLevel: "Grade 12",
     examDate: "2026-02-14",
     maxMarks: 100,
     staffId: "STF-2002",
@@ -161,7 +176,7 @@ const examSeed: Examination[] = [
     name: "Principles of Marketing — Quiz",
     subject: "Marketing",
     department: "Business Administration",
-    classYear: "Year 3",
+    gradeLevel: "Grade 12",
     examDate: "2026-01-25",
     maxMarks: 30,
     staffId: "STF-2003",
@@ -176,7 +191,7 @@ const examSeed: Examination[] = [
     name: "Linear Algebra — Midterm",
     subject: "Linear Algebra",
     department: "Mathematics",
-    classYear: "Year 4",
+    gradeLevel: "Grade 11",
     examDate: "2026-02-20",
     maxMarks: 100,
     staffId: "STF-2004",
@@ -191,7 +206,7 @@ const examSeed: Examination[] = [
     name: "Thermodynamics — End Semester",
     subject: "Thermodynamics",
     department: "Mechanical Engineering",
-    classYear: "Year 2",
+    gradeLevel: "Undergraduate",
     examDate: "2026-01-30",
     maxMarks: 100,
     staffId: "STF-2005",
@@ -206,7 +221,7 @@ const examSeed: Examination[] = [
     name: "Operating Systems — Practical",
     subject: "Operating Systems",
     department: "Computer Science",
-    classYear: "Year 4",
+    gradeLevel: "Undergraduate",
     examDate: "2026-02-24",
     maxMarks: 50,
     staffId: "STF-2001",

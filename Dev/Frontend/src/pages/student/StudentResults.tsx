@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
   Award,
-  Download,
   Eye,
   FileText,
   BadgeCheck,
@@ -25,11 +24,12 @@ import {
   StatusBadge
 } from "../../components/ui/primitives";
 import { Modal } from "../../components/ui/Modal";
+import { AnswerSheetPreview } from "../../components/AnswerSheetPreview";
 import type { AnswerSheet } from "../../types";
 import { formatDate, formatDateTime, gradeFor } from "../../lib/utils";
 
 export default function StudentResults() {
-  const { data, currentUser, pushToast } = useApp();
+  const { data, currentUser } = useApp();
   const student = data.students.find((s) => s.id === currentUser?.linkedId);
 
   const published = useMemo(
@@ -45,6 +45,7 @@ export default function StudentResults() {
   const [search, setSearch] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [detail, setDetail] = useState<AnswerSheet | null>(null);
+  const [pdfSheet, setPdfSheet] = useState<AnswerSheet | null>(null);
 
   const subjects = useMemo(
     () =>
@@ -79,52 +80,6 @@ export default function StudentResults() {
 
   const examOf = (sheet: AnswerSheet | null) =>
     sheet ? data.examinations.find((e) => e.id === sheet.examId) : undefined;
-
-  const downloadReport = (sheet: AnswerSheet) => {
-    const exam = examOf(sheet);
-    const lines = [
-      "StaffGrade.AI — Examination Result Report",
-      "==========================================",
-      `Student: ${student?.name ?? currentUser?.name}`,
-      `Student ID: ${student?.id ?? "—"}`,
-      `Register No: ${sheet.registerNumber}`,
-      `Department: ${student?.department ?? "—"} · ${student?.classYear ?? ""}`,
-      "",
-      `Examination: ${exam?.name ?? "—"}`,
-      `Subject: ${exam?.subject ?? "—"}`,
-      `Exam Date: ${formatDate(exam?.examDate)}`,
-      `Published: ${formatDateTime(sheet.publishedAt)}`,
-      "",
-      `Total Marks: ${sheet.aiMarks} / ${sheet.maxMarks}`,
-      `Percentage: ${sheet.percentage}%`,
-      `Grade: ${gradeFor(sheet.percentage).grade}`,
-      "",
-      "Question-wise evaluation",
-      "------------------------"
-    ];
-    sheet.questions.forEach((q) => {
-      lines.push(`Q${q.id}: ${q.question}`);
-      lines.push(`  Awarded: ${q.awardedMarks}/${q.maxMarks}`);
-      lines.push(`  Feedback: ${q.aiFeedback}`);
-    });
-    if (sheet.staffComment) {
-      lines.push("", `Staff comment: ${sheet.staffComment}`);
-    }
-    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `StaffGrade_Result_${(exam?.subject ?? "Exam").replace(/\s+/g, "_")}.txt`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    URL.revokeObjectURL(url);
-    pushToast({
-      title: "Report downloaded",
-      description: `Result report for ${exam?.subject ?? "examination"} saved to your device.`,
-      variant: "success"
-    });
-  };
 
   const detailExam = examOf(detail);
   const detailGrade = detail ? gradeFor(detail.percentage) : null;
@@ -265,8 +220,13 @@ export default function StudentResults() {
                     <Button size="sm" className="flex-1" onClick={() => setDetail(sheet)}>
                       <Eye className="h-3.5 w-3.5" /> View details
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => downloadReport(sheet)} title="Download report">
-                      <Download className="h-3.5 w-3.5" />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setPdfSheet(sheet)}
+                      title="View answer sheet (PDF)"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
                     </Button>
                   </div>
                   <p className="mt-2 text-center text-[10px] text-ink-muted">
@@ -291,8 +251,13 @@ export default function StudentResults() {
               Close
             </Button>
             {detail && (
-              <Button onClick={() => downloadReport(detail)}>
-                <Download className="h-4 w-4" /> Download report
+              <Button
+                onClick={() => {
+                  setPdfSheet(detail);
+                  setDetail(null);
+                }}
+              >
+                <FileText className="h-4 w-4" /> View answer sheet
               </Button>
             )}
           </>
@@ -311,7 +276,7 @@ export default function StudentResults() {
                     {student?.id} · <span className="font-mono">{detail.registerNumber}</span>
                   </p>
                   <p className="text-[11px] text-ink-muted">
-                    {student?.department} · {student?.classYear}
+                    {student?.department} · {student?.gradeLevel}
                   </p>
                 </div>
               </div>
@@ -432,6 +397,32 @@ export default function StudentResults() {
               )}
             </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!pdfSheet}
+        onClose={() => setPdfSheet(null)}
+        title="Answer sheet (PDF)"
+        description={
+          pdfSheet
+            ? `${examOf(pdfSheet)?.name ?? "Examination"} · ${pdfSheet.registerNumber}`
+            : undefined
+        }
+        size="xl"
+        footer={
+          <Button variant="outline" onClick={() => setPdfSheet(null)}>
+            Close
+          </Button>
+        }
+      >
+        {pdfSheet && (
+          <AnswerSheetPreview
+            sheet={pdfSheet}
+            exam={examOf(pdfSheet)}
+            studentName={student?.name}
+            studentId={student?.id}
+          />
         )}
       </Modal>
     </div>

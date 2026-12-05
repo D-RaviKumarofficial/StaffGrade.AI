@@ -26,7 +26,8 @@ import {
   StatusBadge,
   Textarea
 } from "../../components/ui/primitives";
-import { ConfirmDialog } from "../../components/ui/Modal";
+import { ConfirmDialog, Modal } from "../../components/ui/Modal";
+import { AnswerSheetPreview } from "../../components/AnswerSheetPreview";
 import type { QuestionEvaluation } from "../../types";
 import { clamp, cn, formatDate, gradeFor } from "../../lib/utils";
 
@@ -43,6 +44,7 @@ export default function PaperReview() {
   const [dirty, setDirty] = useState(false);
   const [approveOpen, setApproveOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
     if (sheet) {
@@ -159,13 +161,16 @@ export default function PaperReview() {
               </p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 <Badge tone="primary">{exam?.subject}</Badge>
-                <Badge tone="slate">{exam?.classYear}</Badge>
+                <Badge tone="slate">{exam?.gradeLevel}</Badge>
                 <Badge tone="slate">Exam {formatDate(exam?.examDate)}</Badge>
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => setPreviewOpen(true)}>
+              <FileText className="h-4 w-4" /> View answer sheet
+            </Button>
             {sheet.status !== "Published" && (
               <Button variant="outline" onClick={() => save()} disabled={!evaluated || !dirty}>
                 <Save className="h-4 w-4" /> Save review
@@ -407,6 +412,21 @@ export default function PaperReview() {
         confirmLabel="Publish result"
         tone="primary"
       />
+
+      <Modal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Answer sheet (PDF)"
+        description={`${exam?.name ?? "Examination"} · ${sheet.registerNumber}`}
+        size="xl"
+        footer={
+          <Button variant="outline" onClick={() => setPreviewOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <AnswerSheetPreview sheet={sheet} exam={exam} />
+      </Modal>
     </div>
   );
 }

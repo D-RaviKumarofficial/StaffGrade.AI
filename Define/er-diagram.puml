@@ -1,0 +1,262 @@
+@startuml StaffGrade.AI_ERD
+' ============================================================
+'  StaffGrade.AI — Entity Relationship Diagram
+'  Storage model: structured data in the RDBMS / document DB,
+'  binary files (PDFs) in S3 referenced by the FILE_OBJECT table.
+' ============================================================
+
+title StaffGrade.AI — ER Diagram
+
+skinparam linetype ortho
+skinparam roundcorner 8
+skinparam shadowing false
+skinparam defaultFontName Segoe UI
+skinparam entity {
+  BackgroundColor #F0FDFA
+  BorderColor #0D9488
+  HeaderBackgroundColor #0D9488
+  HeaderFontColor #FFFFFF
+}
+skinparam enum {
+  BackgroundColor #ECFDF5
+  BorderColor #22C55E
+}
+
+' ------------------------------------------------------------
+' Enumerations
+' ------------------------------------------------------------
+enum Role {
+  ADMIN
+  STAFF
+  STUDENT
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+}
+
+enum ExamStatus {
+  DRAFT
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum PaperStatus {
+  UPLOADED
+  VALIDATING
+  VALIDATION_FAILED
+  AI_EVALUATED
+  PENDING_STAFF_REVIEW
+  APPROVED
+  PUBLISHED
+}
+
+enum DocumentType {
+  QUESTION_PAPER
+  ANSWER_KEY
+  RUBRIC
+}
+
+' ------------------------------------------------------------
+' Entities
+' ------------------------------------------------------------
+entity "USER" as USER {
+  * id : UUID <<PK>>
+  --
+  name : VARCHAR
+  email : VARCHAR <<unique>>
+  password_hash : VARCHAR
+  role : Role
+  avatar_color : VARCHAR
+  status : AccountStatus
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "DEPARTMENT" as DEPARTMENT {
+  * id : UUID <<PK>>
+  --
+  name : VARCHAR <<unique>>
+  created_at : TIMESTAMP
+}
+
+entity "STAFF" as STAFF {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK,unique,nullable>>
+  department_id : UUID <<FK>>
+  name : VARCHAR
+  email : VARCHAR <<unique>>
+  designation : VARCHAR
+  status : AccountStatus
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "STUDENT" as STUDENT {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK,unique,nullable>>
+  department_id : UUID <<FK>>
+  assigned_staff_id : UUID <<FK,nullable>>
+  name : VARCHAR
+  email : VARCHAR <<unique>>
+  grade_level : VARCHAR
+  status : AccountStatus
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "EXAMINATION" as EXAMINATION {
+  * id : UUID <<PK>>
+  --
+  staff_id : UUID <<FK>>
+  department_id : UUID <<FK>>
+  name : VARCHAR
+  subject : VARCHAR
+  grade_level : VARCHAR
+  exam_date : DATE
+  max_marks : INTEGER
+  status : ExamStatus
+  created_at : TIMESTAMP
+  updated_at : TIMESTAMP
+}
+
+entity "FILE_OBJECT" as FILE_OBJECT {
+  * id : UUID <<PK>>
+  --
+  uploaded_by : UUID <<FK>>
+  storage_provider : VARCHAR
+  bucket : VARCHAR
+  object_key : VARCHAR <<unique>>
+  file_name : VARCHAR
+  mime_type : VARCHAR
+  size_bytes : BIGINT
+  checksum : VARCHAR
+  uploaded_at : TIMESTAMP
+}
+
+entity "EXAM_DOCUMENT" as EXAM_DOCUMENT {
+  * id : UUID <<PK>>
+  --
+  exam_id : UUID <<FK>>
+  file_id : UUID <<FK>>
+  doc_type : DocumentType
+  uploaded_at : TIMESTAMP
+  ' unique (exam_id, doc_type)
+}
+
+entity "ANSWER_SHEET" as ANSWER_SHEET {
+  * id : UUID <<PK>>
+  --
+  exam_id : UUID <<FK>>
+  student_id : UUID <<FK>>
+  file_id : UUID <<FK,nullable>>
+  register_number : VARCHAR
+  status : PaperStatus
+  ai_marks : NUMERIC
+  max_marks : NUMERIC
+  percentage : NUMERIC
+  staff_comment : TEXT
+  validation_note : TEXT
+  uploaded_at : TIMESTAMP
+  reviewed_at : TIMESTAMP
+  published_at : TIMESTAMP
+  ' unique (exam_id, student_id)
+}
+
+entity "QUESTION_EVALUATION" as QUESTION_EVALUATION {
+  * id : UUID <<PK>>
+  --
+  answer_sheet_id : UUID <<FK>>
+  question_no : INTEGER
+  question_text : TEXT
+  student_answer : TEXT
+  expected_answer : TEXT
+  ai_feedback : TEXT
+  max_marks : NUMERIC
+  awarded_marks : NUMERIC
+  ' unique (answer_sheet_id, question_no)
+}
+
+entity "REFRESH_TOKEN" as REFRESH_TOKEN {
+  * id : UUID <<PK>>
+  --
+  user_id : UUID <<FK>>
+  token_hash : VARCHAR
+  expires_at : TIMESTAMP
+  revoked_at : TIMESTAMP
+  created_at : TIMESTAMP
+}
+
+entity "AUDIT_LOG" as AUDIT_LOG {
+  * id : UUID <<PK>>
+  --
+  actor_user_id : UUID <<FK>>
+  entity_type : VARCHAR
+  entity_id : UUID
+  action : VARCHAR
+  from_status : VARCHAR
+  to_status : VARCHAR
+  metadata : JSON
+  created_at : TIMESTAMP
+}
+
+' ------------------------------------------------------------
+' Relationships (crow's foot)
+' ------------------------------------------------------------
+
+' Auth accounts link 1:1 (optionally) to a staff or student profile
+USER |o--o| STAFF : "account of"
+USER |o--o| STUDENT : "account of"
+
+' Departments group people and examinations
+DEPARTMENT ||--o{ STAFF : "employs"
+DEPARTMENT ||--o{ STUDENT : "enrols"
+DEPARTMENT ||--o{ EXAMINATION : "offers"
+
+' Staff supervision and exam ownership
+STAFF |o--o{ STUDENT : "supervises (assigned_staff_id)"
+STAFF ||--o{ EXAMINATION : "creates (staff_id)"
+
+' Examination assets stored in S3
+EXAMINATION ||--o{ EXAM_DOCUMENT : "has"
+FILE_OBJECT ||--|| EXAM_DOCUMENT : "backed by"
+FILE_OBJECT |o--o| ANSWER_SHEET : "source PDF"
+
+' Answer sheets and their evaluation
+EXAMINATION ||--o{ ANSWER_SHEET : "includes"
+STUDENT ||--o{ ANSWER_SHEET : "submits"
+ANSWER_SHEET ||--o{ QUESTION_EVALUATION : "evaluated as"
+
+' Provenance and security
+USER ||--o{ FILE_OBJECT : "uploads"
+USER ||--o{ REFRESH_TOKEN : "owns"
+USER ||--o{ AUDIT_LOG : "performs"
+
+note bottom of FILE_OBJECT
+  Binary PDFs live in S3. The database stores only
+  metadata (bucket + object_key); never store blobs here.
+end note
+
+note bottom of STUDENT
+  grade_level is free text so the platform serves both
+  schools and colleges, e.g. "Grade 1".."Grade 12",
+  "Undergraduate", "Postgraduate".
+end note
+
+note bottom of ANSWER_SHEET
+  A sheet is one student's result for one exam.
+  Students may only query rows where
+  status = PUBLISHED AND student_id = current user.
+end note
+
+note bottom of QUESTION_EVALUATION
+  AI-generated marks/feedback, editable by staff
+  during review. Totals on ANSWER_SHEET are
+  recomputed from these rows.
+end note
+
+@enduml

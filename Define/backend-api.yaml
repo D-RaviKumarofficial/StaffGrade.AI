@@ -1,0 +1,3010 @@
+openapi: 3.0.3
+info:
+  title: StaffGrade.AI Backend API
+  version: 1.0.0
+  description: |
+    REST API contract for the **StaffGrade.AI** examination evaluation and result
+    management platform.
+
+    The API powers three role-scoped experiences:
+
+    - **Administrator** — manage students and staff, view institution-wide analytics.
+    - **Staff (Teacher)** — create examinations, upload question papers / answer keys /
+      rubrics, bulk-upload student answer sheets, run AI evaluation, review, approve
+      and publish results.
+    - **Student** — view only their own **published** results and per-question feedback.
+
+    ## Conventions
+
+    ### Response envelope
+    Every successful response returns HTTP `2xx` with the envelope:
+
+    ```json
+    { "success": true, "data": {}, "meta": {} }
+    ```
+
+    `meta` is present only for paginated collections:
+
+    ```json
+    { "success": true, "data": [], "meta": { "page": 1, "pageSize": 20, "total": 42, "totalPages": 3 } }
+    ```
+
+    Every error returns HTTP `4xx` / `5xx` with the envelope:
+
+    ```json
+    {
+      "success": false,
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "One or more fields are invalid.",
+        "details": [{ "field": "email", "issue": "Must be a valid email address." }],
+        "requestId": "req_8f2a1c",
+        "timestamp": "2026-02-21T09:30:00Z"
+      }
+    }
+    ```
+
+    ### Error codes
+    | Code | HTTP | Meaning |
+    | --- | --- | --- |
+    | `VALIDATION_ERROR` | 400 | Request body/query failed validation. |
+    | `UNAUTHORIZED` | 401 | Missing, expired or invalid access token. |
+    | `INVALID_CREDENTIALS` | 401 | Email/password combination is incorrect. |
+    | `ROLE_MISMATCH` | 401 | Credentials are valid but belong to a different role. |
+    | `FORBIDDEN` | 403 | Authenticated but not allowed to access this resource. |
+    | `ACCOUNT_DISABLED` | 403 | Account is `Inactive`. |
+    | `NOT_FOUND` | 404 | Resource does not exist. |
+    | `ROUTE_NOT_FOUND` | 404 | Unknown endpoint. |
+    | `CONFLICT` | 409 | Uniqueness or state conflict (e.g. duplicate email). |
+    | `DUPLICATE_SHEET` | 409 | An answer sheet already exists for this student + exam. |
+    | `PAYLOAD_TOO_LARGE` | 413 | Uploaded file exceeds the size limit. |
+    | `UNSUPPORTED_MEDIA_TYPE` | 415 | File type is not accepted (only PDF). |
+    | `BUSINESS_RULE_VIOLATION` | 422 | Semantically valid but not permitted (e.g. publish before approve). |
+    | `INVALID_STATUS_TRANSITION` | 422 | Requested action not allowed from the current paper status. |
+    | `EXAM_NOT_READY` | 422 | Examination is a draft or missing documents. |
+    | `VALIDATION_FAILED` | 422 | PII/roster validation failed; student identity could not be verified and was escalated to staff. |
+    | `RATE_LIMITED` | 429 | Too many requests. Retry after `Retry-After`. |
+    | `AI_ENGINE_UNAVAILABLE` | 503 | AI evaluation service is temporarily unavailable. |
+    | `INTERNAL_ERROR` | 500 | Unexpected server error. |
+
+    ### Authorization
+    **Every endpoint requires a `Bearer` JWT** in the `Authorization` header
+    (`Authorization: Bearer <accessToken>`). The only unavoidable exceptions are the
+    two token-issuing endpoints, which are public by definition:
+
+    - `POST /auth/login` — exchanges credentials for the first JWT.
+    - `POST /auth/refresh` — exchanges a refresh token for a new JWT.
+
+    All other endpoints, including `GET /health`, reject requests without a valid,
+    unexpired token with `401 UNAUTHORIZED`. Access is further scoped by role:
+
+    - **admin** — full read/write across all institutions data.
+    - **staff** — only examinations they own (`staffId`), answer sheets for those
+      examinations, and students assigned to them.
+    - **student** — only their own `Published` results. Unpublished results must never
+      be returned to a student token (`403 FORBIDDEN`).
+
+    ### Pagination, filtering, sorting
+    List endpoints accept `page`, `pageSize`, `search`, `sort` (e.g. `-createdAt`) and
+    resource-specific filters documented per endpoint.
+
+    ### AI evaluation flow
+    1. **Upload** — answer-sheet PDFs are uploaded in bulk
+       (`POST /examinations/{examId}/answer-sheets`) or evaluated one at a time
+       (single-PDF endpoint `POST /answer-sheets/{sheetId}/evaluate`).
+    2. **Trigger AI evaluation** — as soon as the upload completes, the client calls
+       the AI agent (`POST /examinations/{examId}/evaluate` for the batch, or the
+       single-PDF endpoint for one sheet). Bulk uploads also accept `autoEvaluate:
+       true` (default) so the server enqueues this call on the client's behalf.
+    3. **Validate PII first** — the AI agent extracts the student's name, register
+       number, department and class/grade from the answer sheet and compares them with
+       the examination roster/PII. If **any** detail does not match, the sheet moves to
+       `Validation Failed` and is **escalated to staff immediately** (it appears in the
+       staff review queue at the start of the flow) with the mismatch captured in
+       `validationNote` / `validationIssues`. No marks are produced until staff fix or
+       confirm the identity.
+    4. **Evaluate** — when PII matches, the AI agent scores the answers against the
+       question paper, answer key and rubric, then moves the sheet to
+       `Pending Staff Review` for staff approval (still editable via
+       `PUT /answer-sheets/{sheetId}/review`).
+    5. **Approve / publish** — staff approve (`Approved`) and publish (`Published`),
+       after which the result is visible to the student.
+  termsOfService: https://staffgrade.ai/terms
+  contact:
+    name: StaffGrade.AI Platform Team
+    email: api@staffgrade.ai
+  license:
+    name: Proprietary
+servers:
+  - url: https://api.staffgrade.ai/v1
+    description: Production
+  - url: https://staging-api.staffgrade.ai/v1
+    description: Staging
+  - url: http://localhost:8000/v1
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+    description: Authentication and session management.
+  - name: Lookups
+    description: Reference data used to populate forms and filters.
+  - name: Admin Dashboard
+    description: Institution-wide KPIs and analytics for administrators.
+  - name: Students
+    description: Student records management (admin) and profiles.
+  - name: Staff Members
+    description: Faculty/staff records management.
+  - name: Staff Dashboard
+    description: Personal KPIs and analytics for the signed-in staff member.
+  - name: Examinations
+    description: Examination setup and assessment document uploads.
+  - name: Answer Sheets
+    description: Bulk upload, AI evaluation, review, approval and publishing.
+  - name: Student Dashboard
+    description: Personal KPIs and analytics for the signed-in student.
+  - name: Student Results
+    description: Published results and report downloads for students.
+  - name: System
+    description: Health and operational endpoints.
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in
+      description: |
+        Authenticates a user with email and password and returns a JWT access token
+        plus refresh token. The `role` supplied must match the account's registered
+        role, otherwise `ROLE_MISMATCH` is returned.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: sarah.khan@staffgrade.ai
+              password: staff123
+              role: staff
+      responses:
+        '200':
+          description: Authenticated successfully.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/LoginResponse'
+              example:
+                success: true
+                data:
+                  accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  refreshToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  tokenType: Bearer
+                  expiresIn: 3600
+                  user:
+                    id: STF-2001
+                    name: Dr. Sarah Khan
+                    email: sarah.khan@staffgrade.ai
+                    role: staff
+                    linkedId: STF-2001
+                    avatarColor: bg-primary-100 text-primary-700
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: |
+            Invalid credentials or role mismatch.
+            Possible codes: `INVALID_CREDENTIALS`, `ROLE_MISMATCH`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                invalidCredentials:
+                  value:
+                    success: false
+                    error:
+                      code: INVALID_CREDENTIALS
+                      message: Incorrect email or password.
+                      requestId: req_8f2a1c
+                      timestamp: '2026-02-21T09:30:00Z'
+                roleMismatch:
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_MISMATCH
+                      message: This account is registered as staff. Switch the role and retry.
+                      requestId: req_8f2a1c
+                      timestamp: '2026-02-21T09:30:00Z'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      description: Exchanges a valid refresh token for a new access/refresh token pair.
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+                  description: Refresh token issued at login.
+      responses:
+        '200':
+          description: Token refreshed.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Refresh token is missing, expired or revoked (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Sign out
+      description: Revokes the current refresh token / session.
+      operationId: logout
+      responses:
+        '204':
+          description: Signed out. No content.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current user profile
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Current authenticated user.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /lookups/departments:
+    get:
+      tags: [Lookups]
+      summary: List departments
+      operationId: listDepartments
+      responses:
+        '200':
+          description: Departments.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: string
+              example:
+                success: true
+                data:
+                  - Computer Science
+                  - Electrical Engineering
+                  - Mechanical Engineering
+                  - Business Administration
+                  - Mathematics
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /lookups/class-levels:
+    get:
+      tags: [Lookups]
+      summary: List class levels
+      description: |
+        Returns the class/grade options offered by the institution. Covers both
+        school and college levels, so the platform is not limited to university years.
+      operationId: listClassLevels
+      responses:
+        '200':
+          description: Class levels.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: string
+              example:
+                success: true
+                data:
+                  - Grade 1
+                  - Grade 2
+                  - Grade 3
+                  - Grade 4
+                  - Grade 5
+                  - Grade 6
+                  - Grade 7
+                  - Grade 8
+                  - Grade 9
+                  - Grade 10
+                  - Grade 11
+                  - Grade 12
+                  - Undergraduate
+                  - Postgraduate
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /dashboard/admin:
+    get:
+      tags: [Admin Dashboard]
+      summary: Admin KPI dashboard
+      description: |
+        Institution-wide analytics. Requires `admin` role.
+        Returns KPI metrics, students-by-department breakdown, evaluation status
+        distribution, 6-month activity series and recent submissions.
+      operationId: getAdminDashboard
+      responses:
+        '200':
+          description: Admin dashboard payload.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AdminDashboard'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /students:
+    get:
+      tags: [Students]
+      summary: List students
+      description: |
+        Paginated, searchable list of students. Admin sees all students; staff sees
+        only students assigned to them.
+      operationId: listStudents
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: department
+          in: query
+          schema:
+            type: string
+        - name: gradeLevel
+          in: query
+          schema:
+            type: string
+            example: Grade 10
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AccountStatus'
+        - name: assignedStaffId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated students.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Student'
+                      meta:
+                        $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Students]
+      summary: Create student
+      description: Creates a new student. Requires `admin` role.
+      operationId: createStudent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStudentRequest'
+      responses:
+        '201':
+          description: Student created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Student'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Email already exists (`CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /students/{studentId}:
+    parameters:
+      - $ref: '#/components/parameters/StudentId'
+    get:
+      tags: [Students]
+      summary: Get student
+      operationId: getStudent
+      responses:
+        '200':
+          description: Student profile.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/StudentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Students]
+      summary: Update student
+      description: Partially updates a student. Requires `admin` role.
+      operationId: updateStudent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStudentRequest'
+      responses:
+        '200':
+          description: Updated student.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Student'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Email already used by another student (`CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      tags: [Students]
+      summary: Delete student
+      description: |
+        Deletes a student and cascades deletion of their answer sheets.
+        Requires `admin` role.
+      operationId: deleteStudent
+      responses:
+        '204':
+          description: Deleted. No content.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /students/{studentId}/assigned-staff:
+    parameters:
+      - $ref: '#/components/parameters/StudentId'
+    put:
+      tags: [Students]
+      summary: Assign or unassign staff
+      description: |
+        Sets the staff member responsible for a student. Send `null` to unassign.
+        Requires `admin` role.
+      operationId: assignStudentStaff
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assignedStaffId:
+                  type: string
+                  nullable: true
+                  example: STF-2001
+      responses:
+        '200':
+          description: Assignment updated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Student'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Student or staff member not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /staff-members:
+    get:
+      tags: [Staff Members]
+      summary: List staff members
+      description: |
+        Paginated staff directory including the count of assigned students.
+        Requires `admin` role.
+      operationId: listStaffMembers
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: department
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AccountStatus'
+      responses:
+        '200':
+          description: Paginated staff members.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/StaffMember'
+                      meta:
+                        $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Staff Members]
+      summary: Create staff member
+      description: Creates a staff member. Requires `admin` role.
+      operationId: createStaffMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffRequest'
+      responses:
+        '201':
+          description: Staff member created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/StaffMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Email already exists (`CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /staff-members/{staffId}:
+    parameters:
+      - $ref: '#/components/parameters/StaffId'
+    get:
+      tags: [Staff Members]
+      summary: Get staff member
+      operationId: getStaffMember
+      responses:
+        '200':
+          description: Staff member profile.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/StaffMemberDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Staff Members]
+      summary: Update staff member
+      description: Partially updates a staff member. Requires `admin` role.
+      operationId: updateStaffMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStaffRequest'
+      responses:
+        '200':
+          description: Updated staff member.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/StaffMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Email already used (`CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      tags: [Staff Members]
+      summary: Delete staff member
+      description: |
+        Deletes a staff member and unassigns their students (`assignedStaffId` set to
+        `null`). Requires `admin` role.
+      operationId: deleteStaffMember
+      responses:
+        '204':
+          description: Deleted. No content.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /dashboard/staff:
+    get:
+      tags: [Staff Dashboard]
+      summary: Staff KPI dashboard
+      description: |
+        KPIs and analytics scoped to the signed-in staff member. Requires `staff` role.
+      operationId: getStaffDashboard
+      responses:
+        '200':
+          description: Staff dashboard payload.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/StaffDashboard'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /examinations:
+    get:
+      tags: [Examinations]
+      summary: List examinations
+      description: |
+        Lists examinations scoped to the caller. Staff see their own examinations;
+        admin sees all.
+      operationId: listExaminations
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: department
+          in: query
+          schema:
+            type: string
+        - name: gradeLevel
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ExamStatus'
+        - name: staffId
+          in: query
+          description: Admin only filter.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated examinations.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Examination'
+                      meta:
+                        $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Examinations]
+      summary: Create examination
+      description: |
+        Creates an examination. Requires `staff` role. The authenticated staff member
+        becomes the owner (`staffId`). Documents may be attached later via
+        `POST /examinations/{examId}/documents`.
+      operationId: createExamination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExaminationRequest'
+      responses:
+        '201':
+          description: Examination created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Examination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /examinations/{examId}:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [Examinations]
+      summary: Get examination
+      operationId: getExamination
+      responses:
+        '200':
+          description: Examination detail.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ExaminationDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Examinations]
+      summary: Update examination
+      description: |
+        Partially updates an examination. Requires `staff` role and ownership.
+      operationId: updateExamination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateExaminationRequest'
+      responses:
+        '200':
+          description: Updated examination.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Examination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Examinations]
+      summary: Delete examination
+      description: |
+        Deletes an examination and cascades deletion of its answer sheets and uploaded
+        documents. Requires `staff` role and ownership. Cannot delete if any result has
+        been published (`BUSINESS_RULE_VIOLATION`).
+      operationId: deleteExamination
+      responses:
+        '204':
+          description: Deleted. No content.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            Examination cannot be deleted (e.g. has published results).
+            Code: `BUSINESS_RULE_VIOLATION`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /examinations/{examId}/documents:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [Examinations]
+      summary: Upload assessment document
+      description: |
+        Uploads one of the assessment documents for an examination: the question paper,
+        the answer key, or the evaluation rubric/marking scheme. PDF only.
+        Requires `staff` role and ownership.
+
+        On success the corresponding field on the examination (`questionPaper`,
+        `answerKey` or `rubric`) is populated and the exam `status` moves from `Draft`
+        to `In Progress`.
+      operationId: uploadExaminationDocument
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [type, file]
+              properties:
+                type:
+                  type: string
+                  enum: [question_paper, answer_key, rubric]
+                file:
+                  type: string
+                  format: binary
+                  description: PDF document, max 25 MB.
+      responses:
+        '200':
+          description: Document uploaded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Examination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /examinations/{examId}/roster:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [Examinations]
+      summary: Get examination roster
+      description: |
+        Returns active students eligible to sit the examination (matching the
+        examination department), annotated with whether an answer sheet has already
+        been uploaded for them in this examination.
+      operationId: getExaminationRoster
+      responses:
+        '200':
+          description: Eligible students.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/RosterEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /examinations/{examId}/answer-sheets:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [Answer Sheets]
+      summary: List answer sheets for an examination
+      operationId: listExamAnswerSheets
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/PaperStatus'
+        - $ref: '#/components/parameters/Search'
+      responses:
+        '200':
+          description: Paginated answer sheets.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/AnswerSheetSummary'
+                      meta:
+                        $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Answer Sheets]
+      summary: Bulk upload answer sheets
+      description: |
+        Uploads multiple student answer-sheet PDFs and associates each with a student.
+        Requires `staff` role and examination ownership.
+
+        Each file must be mapped to a distinct student in the `assignments` JSON part.
+        Sheets are created in status `Uploaded`.
+
+        **AI evaluation chain:** with `autoEvaluate: true` (default) the server
+        immediately enqueues `POST /examinations/{examId}/evaluate` for the new sheets,
+        so they move `Uploaded` → `Validating` → `Pending Staff Review`. When
+        `autoEvaluate: false`, the client must call the AI evaluate endpoint itself
+        once the upload response is received.
+
+        During validation the AI agent checks the extracted student PII (name,
+        register number, department, class/grade) against the examination roster. Any
+        mismatch moves that sheet to `Validation Failed` and escalates it to the staff
+        review queue at the start of the flow.
+
+        Constraints:
+        - Only `application/pdf` files are accepted.
+        - Max 50 files per request, max 25 MB per file.
+        - A student can have at most one answer sheet per examination (`DUPLICATE_SHEET`).
+      operationId: bulkUploadAnswerSheets
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files, assignments]
+              properties:
+                files:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: string
+                    format: binary
+                assignments:
+                  type: string
+                  description: |
+                    JSON-encoded array mapping each uploaded file name to a student id,
+                    e.g. `[{"fileName":"Ahmed_Al_Mansoori_DSA.pdf","studentId":"STU-1001"}]`.
+                  example: '[{"fileName":"Ahmed_Al_Mansoori_DSA.pdf","studentId":"STU-1001"}]'
+                autoEvaluate:
+                  type: boolean
+                  default: true
+                  description: |
+                    When `true` (default), the server immediately enqueues AI evaluation
+                    (batch endpoint) for the newly created sheets after upload.
+      responses:
+        '201':
+          description: |
+            Upload result, including created and rejected files. When `autoEvaluate`
+            is enabled, `evaluation` describes the AI job that was started.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/BulkUploadResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            One or more students already have an answer sheet for this examination.
+            Code: `DUPLICATE_SHEET`. Per-file details are returned in `error.details`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: |
+            Examination is not ready for upload (e.g. `Draft` or missing answer key).
+            Code: `EXAM_NOT_READY`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /examinations/{examId}/evaluate:
+    parameters:
+      - $ref: '#/components/parameters/ExamId'
+    post:
+      tags: [Answer Sheets]
+      summary: Evaluate all pending sheets
+      description: |
+        AI agent entry point for an examination. Queues document validation + AI
+        evaluation for every answer sheet in `Uploaded` or `Validation Failed` status.
+        This is the endpoint invoked immediately after a bulk upload (automatically
+        when `autoEvaluate: true`).
+
+        For each sheet the AI agent first validates the extracted PII against the
+        examination roster: a mismatch moves the sheet to `Validation Failed` and
+        escalates it to the staff review queue right away (`escalatedToStaff`). Sheets
+        whose PII matches are evaluated and moved to `Pending Staff Review` for staff
+        approval. The call returns immediately with an evaluation job; poll
+        `GET /answer-sheets/{sheetId}` (or `GET /answer-sheets?examId=…`) for status
+        transitions.
+      operationId: evaluateExaminationBatch
+      responses:
+        '202':
+          description: Batch evaluation accepted.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/EvaluationJob'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: No sheets are eligible for evaluation (`CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /answer-sheets:
+    get:
+      tags: [Answer Sheets]
+      summary: List answer sheets (review queue)
+      description: |
+        Lists answer sheets across the caller's scope for the evaluation review queue.
+        Staff see sheets for their own examinations.
+      operationId: listAnswerSheets
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: examId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/PaperStatus'
+        - name: studentId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated answer sheets.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/AnswerSheetSummary'
+                      meta:
+                        $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /answer-sheets/{sheetId}:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    get:
+      tags: [Answer Sheets]
+      summary: Get answer sheet
+      description: |
+        Returns the full answer sheet including question-wise evaluation. Staff may
+        only access sheets belonging to their examinations.
+      operationId: getAnswerSheet
+      responses:
+        '200':
+          description: Answer sheet detail.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AnswerSheet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /answer-sheets/{sheetId}/evaluate:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    post:
+      tags: [Answer Sheets]
+      summary: Run AI evaluation (single PDF)
+      description: |
+        Single-PDF AI agent entry point. Runs document/PII validation and AI
+        evaluation for one answer sheet.
+
+        The AI agent extracts the student PII (name, register number, department,
+        class/grade) and compares it with the examination roster. On any mismatch the
+        sheet moves to `Validation Failed` and is escalated to staff immediately
+        (visible in the review queue with `validationNote` / `validationIssues`); no
+        marks are produced. When PII matches, the sheet is evaluated and transitions
+        `Validating` → `AI Evaluated` → `Pending Staff Review` so staff can approve it.
+
+        Only allowed from `Uploaded` or `Validation Failed` status.
+      operationId: evaluateAnswerSheet
+      responses:
+        '202':
+          description: Evaluation started.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AnswerSheetSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            Invalid status transition (`INVALID_STATUS_TRANSITION`), e.g. already
+            evaluated or published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /answer-sheets/{sheetId}/retry-validation:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    post:
+      tags: [Answer Sheets]
+      summary: Retry document / PII validation
+      description: |
+        Re-runs document and PII validation for a sheet in `Validation Failed` status,
+        typically after staff confirm the student details. If validation now passes, the
+        AI agent continues automatically with evaluation and moves the sheet to
+        `Pending Staff Review`. If PII still does not match, the sheet stays
+        `Validation Failed` and remains escalated to staff.
+      operationId: retrySheetValidation
+      responses:
+        '202':
+          description: Validation restarted.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AnswerSheetSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            Sheet is not in `Validation Failed` status (`INVALID_STATUS_TRANSITION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /answer-sheets/{sheetId}/review:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    put:
+      tags: [Answer Sheets]
+      summary: Save staff review
+      description: |
+        Saves manually adjusted question marks, feedback and the staff comment.
+        Totals (`aiMarks`, `maxMarks`, `percentage`) are recomputed server-side.
+        Not allowed when the sheet is `Published` (`INVALID_STATUS_TRANSITION`).
+      operationId: saveSheetReview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewUpdateRequest'
+      responses:
+        '200':
+          description: Review saved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AnswerSheet'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            Sheet is published or not yet evaluated (`INVALID_STATUS_TRANSITION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /answer-sheets/{sheetId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    post:
+      tags: [Answer Sheets]
+      summary: Approve result
+      description: |
+        Approves an evaluated result, ready for publishing. Allowed from
+        `Pending Staff Review` or `AI Evaluated`.
+      operationId: approveAnswerSheet
+      responses:
+        '200':
+          description: Result approved.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AnswerSheetSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            Sheet is not evaluated or already published (`INVALID_STATUS_TRANSITION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /answer-sheets/{sheetId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    post:
+      tags: [Answer Sheets]
+      summary: Publish result
+      description: |
+        Publishes a result so the student can view it. Sets `publishedAt` and makes
+        the sheet read-only. Allowed from `Approved`, `Pending Staff Review` or
+        `AI Evaluated` (approval is implied).
+      operationId: publishAnswerSheet
+      responses:
+        '200':
+          description: Result published.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AnswerSheetSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Result already published (`CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: |
+            Sheet has not been evaluated (`INVALID_STATUS_TRANSITION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /answer-sheets/publish-bulk:
+    post:
+      tags: [Answer Sheets]
+      summary: Publish multiple results
+      description: |
+        Publishes multiple approved results at once. Sheets that are not in an
+        approvable/publishable status are skipped and reported.
+      operationId: publishAnswerSheetsBulk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheetIds]
+              properties:
+                sheetIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Bulk publish result.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          published:
+                            type: array
+                            items:
+                              type: string
+                          skipped:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                sheetId:
+                                  type: string
+                                reason:
+                                  type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /answer-sheets/{sheetId}/report:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    get:
+      tags: [Answer Sheets]
+      summary: Download result report (staff)
+      description: |
+        Downloads a printable result report (PDF) for an approved or published answer
+        sheet. Staff scope required.
+      operationId: downloadAnswerSheetReport
+      responses:
+        '200':
+          description: PDF report.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: |
+            Report is only available once the sheet is approved or published
+            (`BUSINESS_RULE_VIOLATION`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /dashboard/student:
+    get:
+      tags: [Student Dashboard]
+      summary: Student KPI dashboard
+      description: |
+        KPIs and analytics for the signed-in student, based on their published results
+        only. Requires `student` role.
+      operationId: getStudentDashboard
+      responses:
+        '200':
+          description: Student dashboard payload.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/StudentDashboard'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /me/results:
+    get:
+      tags: [Student Results]
+      summary: List my published results
+      description: |
+        Returns the signed-in student's own results. Only `Published` results are
+        returned; unpublished results are never exposed. Requires `student` role.
+      operationId: listMyResults
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - name: subject
+          in: query
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: Defaults to `-publishedAt`.
+          schema:
+            type: string
+            example: '-publishedAt'
+      responses:
+        '200':
+          description: Paginated published results.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/StudentResult'
+                      meta:
+                        $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /me/results/{sheetId}:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    get:
+      tags: [Student Results]
+      summary: Get my result detail
+      description: |
+        Returns one of the signed-in student's own published results with
+        question-wise feedback and areas for improvement. Returns `404 NOT_FOUND`
+        (not `403`) when the sheet does not belong to the student, to avoid leaking
+        record existence.
+      operationId: getMyResult
+      responses:
+        '200':
+          description: Result detail.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/StudentResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /me/results/{sheetId}/report:
+    parameters:
+      - $ref: '#/components/parameters/SheetId'
+    get:
+      tags: [Student Results]
+      summary: Download my result report
+      description: |
+        Downloads the signed-in student's own published result as a PDF report.
+      operationId: downloadMyResultReport
+      responses:
+        '200':
+          description: PDF report.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /health:
+    get:
+      tags: [System]
+      summary: Health check
+      description: |
+        Liveness/readiness probe including downstream AI engine status.
+        Requires a valid Bearer JWT like every other endpoint.
+      operationId: healthCheck
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Service healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, degraded]
+                  version:
+                    type: string
+                  aiEngine:
+                    type: string
+                    enum: [ok, unavailable]
+                  timestamp:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT access token returned by `POST /auth/login`. Send as
+        `Authorization: Bearer <token>`.
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: 1-based page number.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      description: Items per page (max 100).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Search:
+      name: search
+      in: query
+      description: Free-text search (case-insensitive).
+      schema:
+        type: string
+        example: ahmed
+    Sort:
+      name: sort
+      in: query
+      description: |
+        Sort field; prefix with `-` for descending (e.g. `-createdAt`).
+      schema:
+        type: string
+        example: '-createdAt'
+    StudentId:
+      name: studentId
+      in: path
+      required: true
+      description: Student identifier (e.g. `STU-1001`).
+      schema:
+        type: string
+    StaffId:
+      name: staffId
+      in: path
+      required: true
+      description: Staff identifier (e.g. `STF-2001`).
+      schema:
+        type: string
+    ExamId:
+      name: examId
+      in: path
+      required: true
+      description: Examination identifier (e.g. `EXM-3001`).
+      schema:
+        type: string
+    SheetId:
+      name: sheetId
+      in: path
+      required: true
+      description: Answer sheet identifier (e.g. `SHT-5001`).
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Request failed validation (`VALIDATION_ERROR`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: One or more fields are invalid.
+              details:
+                - field: email
+                  issue: Must be a valid email address.
+                - field: maxMarks
+                  issue: Must be greater than 0.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+    Unauthorized:
+      description: Missing, expired or invalid access token (`UNAUTHORIZED`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: UNAUTHORIZED
+              message: Authentication token is missing or invalid.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+    Forbidden:
+      description: |
+        Authenticated but not permitted. Codes: `FORBIDDEN`, `ACCOUNT_DISABLED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: FORBIDDEN
+              message: You do not have permission to access this resource.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+    NotFound:
+      description: Resource not found (`NOT_FOUND`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: NOT_FOUND
+              message: The requested resource was not found.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+    Conflict:
+      description: Resource state conflict (`CONFLICT`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    PayloadTooLarge:
+      description: Uploaded file exceeds the size limit (`PAYLOAD_TOO_LARGE`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: PAYLOAD_TOO_LARGE
+              message: File exceeds the maximum allowed size of 25 MB.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+    UnsupportedMediaType:
+      description: File type not accepted; only PDF is allowed (`UNSUPPORTED_MEDIA_TYPE`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: UNSUPPORTED_MEDIA_TYPE
+              message: Only PDF documents are accepted.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+    UnprocessableEntity:
+      description: |
+        Business-rule violation. Codes: `BUSINESS_RULE_VIOLATION`,
+        `INVALID_STATUS_TRANSITION`, `EXAM_NOT_READY`, `VALIDATION_FAILED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    TooManyRequests:
+      description: Rate limit exceeded (`RATE_LIMITED`). Check `Retry-After`.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    InternalServerError:
+      description: Unexpected server error (`INTERNAL_ERROR`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected error occurred. Please try again later.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+    ServiceUnavailable:
+      description: AI evaluation engine unavailable (`AI_ENGINE_UNAVAILABLE`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            success: false
+            error:
+              code: AI_ENGINE_UNAVAILABLE
+              message: The AI evaluation service is temporarily unavailable.
+              requestId: req_8f2a1c
+              timestamp: '2026-02-21T09:30:00Z'
+
+  schemas:
+    SuccessEnvelope:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data:
+          description: Response payload (type varies by endpoint).
+        meta:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    PaginationMeta:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page:
+          type: integer
+          example: 1
+        pageSize:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 42
+        totalPages:
+          type: integer
+          example: 3
+
+    ApiError:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code (see the error-code table in the API description).
+              enum:
+                - VALIDATION_ERROR
+                - UNAUTHORIZED
+                - INVALID_CREDENTIALS
+                - ROLE_MISMATCH
+                - FORBIDDEN
+                - ACCOUNT_DISABLED
+                - NOT_FOUND
+                - ROUTE_NOT_FOUND
+                - CONFLICT
+                - DUPLICATE_SHEET
+                - PAYLOAD_TOO_LARGE
+                - UNSUPPORTED_MEDIA_TYPE
+                - BUSINESS_RULE_VIOLATION
+                - INVALID_STATUS_TRANSITION
+                - EXAM_NOT_READY
+                - VALIDATION_FAILED
+                - RATE_LIMITED
+                - AI_ENGINE_UNAVAILABLE
+                - INTERNAL_ERROR
+            message:
+              type: string
+              description: Human-readable explanation safe to display to the user.
+              example: One or more fields are invalid.
+            details:
+              type: array
+              description: Field-level or per-item error details where applicable.
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                    example: email
+                  issue:
+                    type: string
+                    example: Must be a valid email address.
+            requestId:
+              type: string
+              description: Correlation id for support/debugging.
+              example: req_8f2a1c
+            timestamp:
+              type: string
+              format: date-time
+
+    Role:
+      type: string
+      enum: [admin, staff, student]
+
+    AccountStatus:
+      type: string
+      enum: [Active, Inactive, On Leave]
+
+    ExamStatus:
+      type: string
+      description: |
+        - `Draft` — created, documents may be missing.
+        - `In Progress` — documents uploaded, evaluation underway.
+        - `Completed` — all intended sheets evaluated.
+      enum: [Draft, In Progress, Completed]
+
+    PaperStatus:
+      type: string
+      description: |
+        Answer-sheet lifecycle:
+        `Uploaded` → `Validating` → (`AI Evaluated` | `Validation Failed`) →
+        `Pending Staff Review` → `Approved` → `Published`.
+
+        `Validation Failed` means the extracted PII did not match the examination
+        roster; the sheet is escalated to staff immediately at the start of the flow.
+        `AI Evaluated` is a transient state while the AI agent finalises scoring, after
+        which it automatically moves to `Pending Staff Review` for staff approval.
+      enum:
+        - Uploaded
+        - Validating
+        - Validation Failed
+        - AI Evaluated
+        - Pending Staff Review
+        - Approved
+        - Published
+
+    Grade:
+      type: object
+      properties:
+        grade:
+          type: string
+          enum: [A+, A, B, C, D, F]
+        tone:
+          type: string
+          description: UI colour hint.
+          enum: [mint, primary, amber, rose]
+
+    User:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id:
+          type: string
+          example: STF-2001
+        name:
+          type: string
+          example: Dr. Sarah Khan
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+        linkedId:
+          type: string
+          nullable: true
+          description: Related staff/student id for staff and student accounts.
+          example: STF-2001
+        avatarColor:
+          type: string
+          example: bg-primary-100 text-primary-700
+
+    LoginRequest:
+      type: object
+      required: [email, password, role]
+      properties:
+        email:
+          type: string
+          format: email
+          example: sarah.khan@staffgrade.ai
+        password:
+          type: string
+          format: password
+          minLength: 6
+          example: staff123
+        role:
+          $ref: '#/components/schemas/Role'
+
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          description: Access token lifetime in seconds.
+          example: 3600
+
+    LoginResponse:
+      allOf:
+        - $ref: '#/components/schemas/TokenPair'
+        - type: object
+          required: [user]
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+
+    FileMeta:
+      type: object
+      nullable: true
+      properties:
+        fileName:
+          type: string
+          example: DSA_Midterm_QP_2026.pdf
+        fileUrl:
+          type: string
+          format: uri
+          example: https://cdn.staffgrade.ai/exams/EXM-3001/question-paper.pdf
+        mimeType:
+          type: string
+          example: application/pdf
+        sizeBytes:
+          type: integer
+          example: 482133
+        uploadedAt:
+          type: string
+          format: date-time
+
+    StaffMember:
+      type: object
+      required: [id, name, email, department, designation, status]
+      properties:
+        id:
+          type: string
+          example: STF-2001
+        name:
+          type: string
+          example: Dr. Sarah Khan
+        email:
+          type: string
+          format: email
+        department:
+          type: string
+          example: Computer Science
+        designation:
+          type: string
+          example: Associate Professor
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        assignedStudentCount:
+          type: integer
+          description: Number of students assigned to this staff member.
+          example: 4
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    StaffMemberDetail:
+      allOf:
+        - $ref: '#/components/schemas/StaffMember'
+        - type: object
+          properties:
+            assignedStudents:
+              type: array
+              items:
+                $ref: '#/components/schemas/Student'
+
+    Student:
+      type: object
+      required: [id, name, email, department, gradeLevel, assignedStaffId, status]
+      properties:
+        id:
+          type: string
+          example: STU-1001
+        name:
+          type: string
+          example: Ahmed Al Mansoori
+        email:
+          type: string
+          format: email
+        department:
+          type: string
+          example: Computer Science
+        gradeLevel:
+          type: string
+          example: Grade 10
+        assignedStaffId:
+          type: string
+          nullable: true
+          example: STF-2001
+        assignedStaffName:
+          type: string
+          nullable: true
+          example: Dr. Sarah Khan
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    StudentDetail:
+      allOf:
+        - $ref: '#/components/schemas/Student'
+        - type: object
+          properties:
+            examinations:
+              type: array
+              description: Examinations in the student's department.
+              items:
+                $ref: '#/components/schemas/Examination'
+            resultSummary:
+              type: object
+              properties:
+                publishedResults:
+                  type: integer
+                  example: 3
+                averagePercentage:
+                  type: integer
+                  example: 78
+                bestGrade:
+                  type: string
+                  example: A
+
+    Examination:
+      type: object
+      required: [id, name, subject, department, gradeLevel, examDate, maxMarks, staffId, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: EXM-3001
+        name:
+          type: string
+          example: Data Structures & Algorithms — Midterm
+        subject:
+          type: string
+          example: Data Structures
+        department:
+          type: string
+          example: Computer Science
+        gradeLevel:
+          type: string
+          example: Grade 10
+        examDate:
+          type: string
+          format: date
+          example: '2026-01-18'
+        maxMarks:
+          type: integer
+          minimum: 1
+          example: 100
+        staffId:
+          type: string
+          example: STF-2001
+        staffName:
+          type: string
+          example: Dr. Sarah Khan
+        questionPaper:
+          $ref: '#/components/schemas/FileMeta'
+        answerKey:
+          $ref: '#/components/schemas/FileMeta'
+        rubric:
+          $ref: '#/components/schemas/FileMeta'
+        status:
+          $ref: '#/components/schemas/ExamStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ExaminationDetail:
+      allOf:
+        - $ref: '#/components/schemas/Examination'
+        - type: object
+          properties:
+            stats:
+              type: object
+              properties:
+                totalSheets:
+                  type: integer
+                  example: 24
+                evaluatedSheets:
+                  type: integer
+                  example: 18
+                pendingReview:
+                  type: integer
+                  example: 5
+                published:
+                  type: integer
+                  example: 12
+                averagePercentage:
+                  type: integer
+                  example: 74
+
+    RosterEntry:
+      type: object
+      properties:
+        studentId:
+          type: string
+          example: STU-1001
+        name:
+          type: string
+          example: Ahmed Al Mansoori
+        department:
+          type: string
+          example: Computer Science
+        gradeLevel:
+          type: string
+          example: Grade 10
+        hasAnswerSheet:
+          type: boolean
+          example: false
+
+    QuestionEvaluation:
+      type: object
+      required: [id, question, studentAnswer, expectedAnswer, aiFeedback, maxMarks, awardedMarks]
+      properties:
+        id:
+          type: integer
+          example: 1
+        question:
+          type: string
+        studentAnswer:
+          type: string
+        expectedAnswer:
+          type: string
+        aiFeedback:
+          type: string
+          description: AI or staff-edited feedback for the question.
+        maxMarks:
+          type: number
+          minimum: 0
+          example: 20
+        awardedMarks:
+          type: number
+          minimum: 0
+          example: 18
+
+    AnswerSheetSummary:
+      type: object
+      required: [id, examId, studentId, studentName, registerNumber, fileName, status, aiMarks, maxMarks, percentage, uploadedAt]
+      properties:
+        id:
+          type: string
+          example: SHT-5001
+        examId:
+          type: string
+          example: EXM-3001
+        examName:
+          type: string
+          example: Data Structures & Algorithms — Midterm
+        subject:
+          type: string
+          example: Data Structures
+        studentId:
+          type: string
+          example: STU-1001
+        studentName:
+          type: string
+          example: Ahmed Al Mansoori
+        registerNumber:
+          type: string
+          example: REG-2026-0101
+        fileName:
+          type: string
+          example: Ahmed_Al_Mansoori_DSA.pdf
+        status:
+          $ref: '#/components/schemas/PaperStatus'
+        aiMarks:
+          type: number
+          example: 90
+        maxMarks:
+          type: number
+          example: 100
+        percentage:
+          type: number
+          minimum: 0
+          maximum: 100
+          example: 90
+        grade:
+          $ref: '#/components/schemas/Grade'
+        validationNote:
+          type: string
+          description: Human-readable validation outcome, including PII mismatch reasons.
+        validationIssues:
+          type: array
+          description: |
+            Structured PII mismatches detected against the examination roster. Present
+            when `status` is `Validation Failed`; drives the early staff escalation.
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                description: Compared PII field.
+                enum: [name, registerNumber, department, gradeLevel]
+              expected:
+                type: string
+                example: REG-2026-0101
+              detected:
+                type: string
+                example: REG-2026-0110
+        escalatedToStaff:
+          type: boolean
+          description: |
+            `true` when the sheet was escalated to the staff review queue (PII
+            validation failed or manual verification required).
+          example: false
+        uploadedAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    AnswerSheet:
+      allOf:
+        - $ref: '#/components/schemas/AnswerSheetSummary'
+        - type: object
+          properties:
+            questions:
+              type: array
+              items:
+                $ref: '#/components/schemas/QuestionEvaluation'
+            staffComment:
+              type: string
+
+    StudentResult:
+      type: object
+      description: A published result as visible to the student.
+      required: [id, examId, studentId, subject, aiMarks, maxMarks, percentage, grade, questions, publishedAt]
+      properties:
+        id:
+          type: string
+          example: SHT-5001
+        examId:
+          type: string
+          example: EXM-3001
+        examName:
+          type: string
+          example: Data Structures & Algorithms — Midterm
+        subject:
+          type: string
+          example: Data Structures
+        examDate:
+          type: string
+          format: date
+          example: '2026-01-18'
+        studentId:
+          type: string
+          example: STU-1001
+        registerNumber:
+          type: string
+          example: REG-2026-0101
+        aiMarks:
+          type: number
+          example: 90
+        maxMarks:
+          type: number
+          example: 100
+        percentage:
+          type: number
+          example: 90
+        grade:
+          $ref: '#/components/schemas/Grade'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionEvaluation'
+        staffComment:
+          type: string
+        publishedAt:
+          type: string
+          format: date-time
+
+    CreateStudentRequest:
+      type: object
+      required: [name, email, department, gradeLevel, status]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          example: Ahmed Al Mansoori
+        email:
+          type: string
+          format: email
+        department:
+          type: string
+          example: Computer Science
+        gradeLevel:
+          type: string
+          example: Grade 10
+        assignedStaffId:
+          type: string
+          nullable: true
+          example: STF-2001
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+
+    UpdateStudentRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 2
+        email:
+          type: string
+          format: email
+        department:
+          type: string
+        gradeLevel:
+          type: string
+          example: Grade 10
+        assignedStaffId:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+
+    CreateStaffRequest:
+      type: object
+      required: [name, email, department, designation, status]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          example: Ms. Layla Saeed
+        email:
+          type: string
+          format: email
+        department:
+          type: string
+          example: Computer Science
+        designation:
+          type: string
+          example: Lecturer
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+
+    UpdateStaffRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 2
+        email:
+          type: string
+          format: email
+        department:
+          type: string
+        designation:
+          type: string
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+
+    CreateExaminationRequest:
+      type: object
+      required: [name, subject, department, gradeLevel, examDate, maxMarks]
+      properties:
+        name:
+          type: string
+          minLength: 3
+          example: Data Structures & Algorithms — Midterm
+        subject:
+          type: string
+          example: Data Structures
+        department:
+          type: string
+          example: Computer Science
+        gradeLevel:
+          type: string
+          example: Grade 10
+        examDate:
+          type: string
+          format: date
+          example: '2026-01-18'
+        maxMarks:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          example: 100
+
+    UpdateExaminationRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 3
+        subject:
+          type: string
+        department:
+          type: string
+        gradeLevel:
+          type: string
+          example: Grade 10
+        examDate:
+          type: string
+          format: date
+        maxMarks:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        status:
+          $ref: '#/components/schemas/ExamStatus'
+
+    ReviewUpdateRequest:
+      type: object
+      required: [questions, staffComment]
+      properties:
+        questions:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/QuestionEvaluation'
+        staffComment:
+          type: string
+          maxLength: 2000
+          example: Reviewed and verified by staff. AI marks are consistent with the rubric.
+
+    BulkUploadResult:
+      type: object
+      properties:
+        created:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnswerSheetSummary'
+        rejected:
+          type: array
+          items:
+            type: object
+            properties:
+              fileName:
+                type: string
+              reason:
+                type: string
+                example: Unsupported file type.
+        totals:
+          type: object
+          properties:
+            uploaded:
+              type: integer
+              example: 12
+            rejected:
+              type: integer
+              example: 1
+        evaluation:
+          allOf:
+            - $ref: '#/components/schemas/EvaluationJob'
+          description: |
+            AI evaluation job started automatically when `autoEvaluate` is `true`;
+            omitted when automatic evaluation is disabled.
+
+    EvaluationJob:
+      type: object
+      description: Asynchronous AI validation + evaluation job.
+      properties:
+        jobId:
+          type: string
+          example: EVAL-7c1f
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+          example: queued
+        queued:
+          type: integer
+          description: Sheets accepted for validation + evaluation.
+          example: 12
+        skipped:
+          type: integer
+          description: Sheets skipped because their status is not eligible.
+          example: 3
+        escalatedToStaff:
+          type: integer
+          description: |
+            Sheets whose PII did not match the roster and were escalated to staff
+            immediately as `Validation Failed`.
+          example: 1
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminDashboard:
+      type: object
+      properties:
+        metrics:
+          type: object
+          properties:
+            totalStudents:
+              type: integer
+              example: 24
+            totalStaff:
+              type: integer
+              example: 6
+            totalExaminations:
+              type: integer
+              example: 7
+            evaluatedPapers:
+              type: integer
+              example: 42
+            pendingEvaluations:
+              type: integer
+              example: 11
+            publishedResults:
+              type: integer
+              example: 28
+        departmentStats:
+          type: array
+          items:
+            type: object
+            properties:
+              department:
+                type: string
+                example: Computer Science
+              students:
+                type: integer
+                example: 8
+        statusDistribution:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                $ref: '#/components/schemas/PaperStatus'
+              count:
+                type: integer
+                example: 14
+        activity:
+          type: array
+          description: Uploads vs evaluations per month.
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+                example: Feb
+              uploads:
+                type: integer
+                example: 56
+              evaluations:
+                type: integer
+                example: 47
+        recentSubmissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnswerSheetSummary'
+        topStaff:
+          type: array
+          items:
+            type: object
+            properties:
+              staffId:
+                type: string
+                example: STF-2001
+              name:
+                type: string
+                example: Dr. Sarah Khan
+              department:
+                type: string
+                example: Computer Science
+              assignedStudents:
+                type: integer
+                example: 4
+        publishingProgress:
+          type: object
+          properties:
+            published:
+              type: integer
+              example: 28
+            approvedAwaitingPublish:
+              type: integer
+              example: 6
+            completionPercentage:
+              type: integer
+              example: 76
+
+    StaffDashboard:
+      type: object
+      properties:
+        metrics:
+          type: object
+          properties:
+            assignedStudents:
+              type: integer
+              example: 4
+            totalExaminations:
+              type: integer
+              example: 3
+            uploadedAnswerSheets:
+              type: integer
+              example: 18
+            aiEvaluationsCompleted:
+              type: integer
+              example: 15
+            pendingReviews:
+              type: integer
+              example: 5
+            publishedResults:
+              type: integer
+              example: 9
+            averageScore:
+              type: integer
+              example: 74
+        statusDistribution:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                $ref: '#/components/schemas/PaperStatus'
+              count:
+                type: integer
+                example: 5
+        throughput:
+          type: array
+          description: Evaluated vs published per week.
+          items:
+            type: object
+            properties:
+              week:
+                type: string
+                example: W1
+              evaluated:
+                type: integer
+                example: 4
+              published:
+                type: integer
+                example: 1
+        recentAnswerSheets:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnswerSheetSummary'
+        examinationProgress:
+          type: array
+          items:
+            type: object
+            properties:
+              examId:
+                type: string
+                example: EXM-3001
+              subject:
+                type: string
+                example: Data Structures
+              examDate:
+                type: string
+                format: date
+              totalSheets:
+                type: integer
+                example: 6
+              evaluatedSheets:
+                type: integer
+                example: 5
+              progressPercentage:
+                type: integer
+                example: 83
+
+    StudentDashboard:
+      type: object
+      properties:
+        student:
+          $ref: '#/components/schemas/Student'
+        metrics:
+          type: object
+          properties:
+            totalExaminations:
+              type: integer
+              example: 4
+            completedEvaluations:
+              type: integer
+              example: 3
+            publishedResults:
+              type: integer
+              example: 3
+            averageMarks:
+              type: integer
+              description: Average percentage across published results.
+              example: 78
+            grade:
+              $ref: '#/components/schemas/Grade'
+        subjectPerformance:
+          type: array
+          items:
+            type: object
+            properties:
+              subject:
+                type: string
+                example: Data Structures
+              percentage:
+                type: number
+                example: 90
+              marks:
+                type: number
+                example: 90
+              maxMarks:
+                type: number
+                example: 100
+        recentResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/StudentResult'
+        improvementAreas:
+          type: array
+          description: Questions where the student scored below 60%.
+          items:
+            type: object
+            properties:
+              sheetId:
+                type: string
+                example: SHT-5001
+              subject:
+                type: string
+                example: Data Structures
+              question:
+                type: string
+              awardedMarks:
+                type: number
+                example: 8
+              maxMarks:
+                type: number
+                example: 20
+
+  headers:
+    X-Request-Id:
+      description: Correlation id echoed for every response.
+      schema:
+        type: string
+    X-RateLimit-Limit:
+      description: Requests allowed in the current window.
+      schema:
+        type: integer
+    X-RateLimit-Remaining:
+      description: Requests remaining in the current window.
+      schema:
+        type: integer

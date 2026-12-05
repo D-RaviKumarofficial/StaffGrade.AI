@@ -28,7 +28,7 @@ import {
   StatusBadge
 } from "../../components/ui/primitives";
 import { Modal, ConfirmDialog } from "../../components/ui/Modal";
-import { CLASS_YEARS, DEPARTMENTS } from "../../data/mock";
+import { CLASS_LEVELS, DEPARTMENTS } from "../../data/mock";
 import type { ExamStatus, Examination } from "../../types";
 import { formatDate } from "../../lib/utils";
 
@@ -38,7 +38,7 @@ const blankForm: ExamForm = {
   name: "",
   subject: "",
   department: DEPARTMENTS[0],
-  classYear: CLASS_YEARS[0],
+  gradeLevel: CLASS_LEVELS[0],
   examDate: new Date().toISOString().slice(0, 10),
   maxMarks: 100,
   questionPaper: "",
@@ -136,7 +136,7 @@ export default function StaffExaminations() {
       name: exam.name,
       subject: exam.subject,
       department: exam.department,
-      classYear: exam.classYear,
+      gradeLevel: exam.gradeLevel,
       examDate: exam.examDate,
       maxMarks: exam.maxMarks,
       questionPaper: exam.questionPaper,
@@ -282,7 +282,7 @@ export default function StaffExaminations() {
                         <p className="text-[11px] text-ink-muted">{exam.subject}</p>
                       </td>
                       <td className="px-4 py-3">
-                        <p className="text-ink-soft">{exam.classYear}</p>
+                        <p className="text-ink-soft">{exam.gradeLevel}</p>
                         <p className="text-[11px] text-ink-muted">{exam.department}</p>
                       </td>
                       <td className="px-4 py-3 text-ink-soft">{formatDate(exam.examDate)}</td>
@@ -397,15 +397,15 @@ export default function StaffExaminations() {
               ))}
             </Select>
           </Field>
-          <Field label="Class / Year" htmlFor="e-year">
+          <Field label="Class / Grade" htmlFor="e-level">
             <Select
-              id="e-year"
-              value={form.classYear}
-              onChange={(e) => setForm({ ...form, classYear: e.target.value })}
+              id="e-level"
+              value={form.gradeLevel}
+              onChange={(e) => setForm({ ...form, gradeLevel: e.target.value })}
             >
-              {CLASS_YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
+              {CLASS_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
                 </option>
               ))}
             </Select>

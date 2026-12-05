@@ -7,7 +7,6 @@ import {
   ScanLine,
   ClipboardList,
   BadgeCheck,
-  ArrowRight,
   TrendingUp
 } from "lucide-react";
 import {
@@ -25,9 +24,8 @@ import {
   YAxis
 } from "recharts";
 import { useApp } from "../../store/AppContext";
-import { PageHeader, Card, Badge, StatusBadge, Avatar, ProgressBar } from "../../components/ui/primitives";
+import { PageHeader, Card, Badge, Avatar, ProgressBar } from "../../components/ui/primitives";
 import { StatCard } from "../../components/StatCard";
-import { formatDate } from "../../lib/utils";
 import { DEPARTMENTS } from "../../data/mock";
 
 const chartTooltipStyle = {
@@ -88,18 +86,7 @@ export default function AdminOverview() {
       .filter((g) => g.value > 0);
   }, [data.answerSheets]);
 
-  const recent = useMemo(
-    () =>
-      [...data.answerSheets]
-        .sort((a, b) => +new Date(b.uploadedAt) - +new Date(a.uploadedAt))
-        .slice(0, 5),
-    [data.answerSheets]
-  );
-
   const totalPapers = data.answerSheets.length;
-  const completion = totalPapers
-    ? Math.round(((metrics.published + data.answerSheets.filter((s) => s.status === "Approved").length) / totalPapers) * 100)
-    : 0;
 
   const topStaff = useMemo(
     () =>
@@ -261,101 +248,6 @@ export default function AdminOverview() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card className="overflow-hidden lg:col-span-2">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">Recent submissions</h2>
-              <p className="text-xs text-ink-muted">Latest answer sheets across all examinations</p>
-            </div>
-            <Badge tone="slate">{recent.length} recent</Badge>
-          </div>
-          <div className="table-scroll">
-            <table className="w-full min-w-[520px] text-sm">
-              <thead>
-                <tr className="text-left text-[11px] uppercase tracking-wide text-ink-muted">
-                  <th className="px-5 py-2.5 font-semibold">Student</th>
-                  <th className="px-3 py-2.5 font-semibold">Examination</th>
-                  <th className="px-3 py-2.5 font-semibold">Marks</th>
-                  <th className="px-3 py-2.5 font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {recent.map((sheet) => {
-                  const exam = data.examinations.find((e) => e.id === sheet.examId);
-                  return (
-                    <tr key={sheet.id} className="transition hover:bg-shell/60">
-                      <td className="px-5 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <Avatar name={sheet.studentName} className="h-8 w-8" />
-                          <div>
-                            <p className="font-semibold text-ink">{sheet.studentName}</p>
-                            <p className="text-[11px] text-ink-muted">{sheet.registerNumber}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <p className="text-ink-soft">{exam?.subject ?? "—"}</p>
-                        <p className="text-[11px] text-ink-muted">{formatDate(exam?.examDate)}</p>
-                      </td>
-                      <td className="px-3 py-3 font-semibold text-ink">
-                        {sheet.status === "Uploaded" ? "—" : `${sheet.aiMarks}/${sheet.maxMarks}`}
-                      </td>
-                      <td className="px-3 py-3">
-                        <StatusBadge status={sheet.status} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        <Card className="p-5">
-          <h2 className="font-display text-base font-bold text-ink">Publishing progress</h2>
-          <p className="text-xs text-ink-muted">Approved + published results</p>
-          <div className="mt-4 flex items-center justify-center">
-            <div className="relative flex h-32 w-32 items-center justify-center">
-              <svg className="h-32 w-32 -rotate-90" viewBox="0 0 120 120">
-                <circle cx="60" cy="60" r="52" fill="none" stroke="#EAF4F3" strokeWidth="12" />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="52"
-                  fill="none"
-                  stroke="#008080"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  strokeDasharray={`${(completion / 100) * 326.7} 326.7`}
-                />
-              </svg>
-              <div className="absolute flex flex-col items-center">
-                <span className="font-display text-2xl font-extrabold text-ink">{completion}%</span>
-                <span className="text-[10px] font-medium text-ink-muted">complete</span>
-              </div>
-            </div>
-          </div>
-          <div className="mt-4 space-y-3">
-            <div className="flex items-center justify-between rounded-lg bg-shell px-3 py-2 text-xs">
-              <span className="text-ink-soft">Published</span>
-              <span className="font-bold text-mint-700">{metrics.published}</span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-shell px-3 py-2 text-xs">
-              <span className="text-ink-soft">Approved, awaiting publish</span>
-              <span className="font-bold text-primary-700">
-                {data.answerSheets.filter((s) => s.status === "Approved").length}
-              </span>
-            </div>
-            <Link
-              to="/admin/students"
-              className="flex items-center justify-between rounded-lg bg-primary-600 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-primary-700"
-            >
-              Manage students <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </Card>
-      </div>
     </div>
   );
 }

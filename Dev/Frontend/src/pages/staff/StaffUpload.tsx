@@ -36,7 +36,7 @@ interface StagedFile {
 }
 
 const workflow = [
-  { step: 1, title: "Document validation", detail: "Verify student details & completeness", icon: ShieldCheck },
+  { step: 1, title: "PII validation", detail: "Match student details to the roster", icon: ShieldCheck },
   { step: 2, title: "AI evaluation", detail: "Compare against key & rubric", icon: ScanLine },
   { step: 3, title: "Marks allocation", detail: "Question-wise marks & feedback", icon: ClipboardList },
   { step: 4, title: "Staff review", detail: "Inspect and adjust marks", icon: Sparkles },
@@ -136,9 +136,11 @@ export default function StaffUpload() {
       files.map((f) => ({ name: f.name, studentId: f.studentId }))
     );
     setFiles([]);
+    if (!created.length) return;
+    created.forEach((sheetId) => simulateEvaluation(sheetId));
     pushToast({
-      title: `${created} answer sheet${created === 1 ? "" : "s"} uploaded`,
-      description: "Run AI evaluation to validate and score the papers.",
+      title: `${created.length} answer sheet${created.length === 1 ? "" : "s"} uploaded`,
+      description: "AI agent is validating student PII, then scoring the papers for staff approval.",
       variant: "success"
     });
   };
@@ -192,7 +194,7 @@ export default function StaffUpload() {
     <div className="space-y-5">
       <PageHeader
         title="Bulk answer sheet upload"
-        description="Drag and drop PDF answer sheets, associate each with a student, then trigger AI evaluation."
+        description="Drag and drop PDF answer sheets and associate each with a student; the AI agent validates PII and evaluates automatically for staff approval."
         actions={
           <Link to="/staff/reviews">
             <Button variant="secondary">
@@ -215,7 +217,7 @@ export default function StaffUpload() {
             >
               {scope.examinations.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name} — {e.classYear}
+                  {e.name} — {e.gradeLevel}
                 </option>
               ))}
             </Select>

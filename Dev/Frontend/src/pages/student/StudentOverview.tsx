@@ -9,7 +9,6 @@ import {
   Award,
   Target,
   FileText,
-  Download,
   Sparkles
 } from "lucide-react";
 import {
@@ -23,7 +22,7 @@ import {
   YAxis
 } from "recharts";
 import { useApp } from "../../store/AppContext";
-import { PageHeader, Card, Badge, Button, ProgressBar, EmptyState } from "../../components/ui/primitives";
+import { PageHeader, Card, Badge, Button, ProgressBar } from "../../components/ui/primitives";
 import { StatCard } from "../../components/StatCard";
 import { formatDate, gradeFor } from "../../lib/utils";
 
@@ -105,13 +104,13 @@ export default function StudentOverview() {
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <Badge className="bg-white/15 text-mint-200 ring-white/20">
-              {student?.classYear ?? "Student"} · {student?.department ?? ""}
+              {student?.gradeLevel ?? "Student"} · {student?.department ?? ""}
             </Badge>
             <h2 className="mt-2 font-display text-xl font-bold">
               {student?.name ?? currentUser?.name}
             </h2>
             <p className="mt-0.5 text-sm text-primary-100">
-              <span className="font-mono">{student?.id}</span> · Academic Year 2025–26
+              <span className="font-mono">{student?.id}</span> · Academic Session 2025–26
             </p>
           </div>
           <div className="flex items-center gap-4">
@@ -216,7 +215,7 @@ export default function StudentOverview() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4">
         <Card className="p-5">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
@@ -249,46 +248,6 @@ export default function StudentOverview() {
                   />
                 </div>
               ))
-            )}
-          </div>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-mint-50 text-mint-600">
-              <Award className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">Result snapshots</h2>
-              <p className="text-xs text-ink-muted">Download a copy of your published results</p>
-            </div>
-          </div>
-          <div className="mt-3 space-y-2">
-            {published.length === 0 ? (
-              <EmptyState
-                icon={<Download className="h-5 w-5" />}
-                title="Nothing to download yet"
-                description="Published results will be available here."
-              />
-            ) : (
-              published.slice(0, 3).map((sheet) => {
-                const exam = data.examinations.find((e) => e.id === sheet.examId);
-                return (
-                  <div key={sheet.id} className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-ink">{exam?.subject}</p>
-                      <p className="text-[11px] text-ink-muted">
-                        {sheet.aiMarks}/{sheet.maxMarks} · {sheet.percentage}%
-                      </p>
-                    </div>
-                    <Link to="/student/results">
-                      <Button size="sm" variant="outline">
-                        <Download className="h-3.5 w-3.5" /> View
-                      </Button>
-                    </Link>
-                  </div>
-                );
-              })
             )}
           </div>
         </Card>
